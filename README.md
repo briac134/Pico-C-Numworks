@@ -8,10 +8,12 @@ The project brings an interactive C programming environment to NumWorks, allowin
 
 **The app makes the calculator crash the first time you open it, (whatever, I couldn't fix it), so I'd recommend backing up important files.**
 
-## /!\ VIBE SLOPPED ALERT /!\
+## /!\ VIBE CODED ALERT /!\
+<sup><sub>/s</sub></sup>
+
 **This README is entirely AI generated, and AI helped me a lot while making this project, particularly for small shitty bugs in the app or things I couldn't get over (it's not entirely vibecoded tho)**
 
-My current goal is to make this project less and less AI generated. Currently, the estimated percentage of AI-written code in this project is 30–40%.
+My current goal is to make this project less and less AI generated. Currently, the estimated percentage of AI-written code in this project is approximately 30%. (Estimation)
 
 ## Features
 
