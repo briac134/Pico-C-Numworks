@@ -23,11 +23,14 @@ extern const std::uint32_t eadk_api_level
 #endif
 
 namespace {
-// The colors are messed up, I didn't want to replace every color names throughout the file
-// (The original theme was black and green, I replaced it with a more Numworks-like one)
-constexpr eadk_color_t kBlack = 0xf7be;
-constexpr eadk_color_t kWhite = 0x0000;
-constexpr eadk_color_t kGreen = 0xfda6;
+constexpr eadk_color_t kBackground = 0xffff;
+constexpr eadk_color_t kText = 0x0000;
+constexpr eadk_color_t kMuted = 0x8410;
+constexpr eadk_color_t kSelection = 0xd6ba;
+constexpr eadk_color_t kStripe = 0xf7de;
+constexpr eadk_color_t kHeader = 0xfda6;
+constexpr eadk_color_t kFooter = 0xf7be;
+constexpr eadk_color_t kWhite = 0xffff;
 constexpr eadk_color_t kRed = 0xf800;
 constexpr std::size_t kMaxSource = 512;
 
@@ -40,6 +43,10 @@ constexpr std::size_t kScriptCount = 5;
 #if defined(PLATFORM_DEVICE)
 std::string storage_name(std::size_t index) {
   return "nwcc-" + std::to_string(index) + ".c";
+}
+
+std::string storage_script_name(std::size_t index) {
+  return "nwcc-name-" + std::to_string(index) + ".txt";
 }
 #endif
 
@@ -93,9 +100,47 @@ void erase_script(std::size_t index) {
 #endif
 }
 
+void load_script_name(std::size_t index, std::string &name) {
+#if defined(PLATFORM_DEVICE)
+  const auto filename = storage_script_name(index);
+  size_t length = 0;
+  const char *content = extapp_fileRead(filename.c_str(), &length);
+  if (content != nullptr && length > 0 && length <= 32) {
+    name.assign(content, length);
+    if (!name.empty() && name.back() == '\0')
+      name.pop_back();
+  }
+#else
+  (void)index;
+  (void)name;
+#endif
+}
+
+void save_script_name(std::size_t index, const std::string &name) {
+#if defined(PLATFORM_DEVICE)
+  const auto filename = storage_script_name(index);
+  if (extapp_fileExists(filename.c_str()))
+    extapp_fileErase(filename.c_str());
+  extapp_fileWrite(filename.c_str(), name.c_str(), name.size() + 1);
+#else
+  (void)index;
+  (void)name;
+#endif
+}
+
+void erase_script_name(std::size_t index) {
+#if defined(PLATFORM_DEVICE)
+  const auto filename = storage_script_name(index);
+  if (extapp_fileExists(filename.c_str()))
+    extapp_fileErase(filename.c_str());
+#else
+  (void)index;
+#endif
+}
+
 void draw(const std::string &text, std::uint16_t y,
-          eadk_color_t color = kWhite) {
-  eadk_display_draw_string(text.c_str(), {4, y}, false, color, kBlack);
+          eadk_color_t color = kText) {
+  eadk_display_draw_string(text.c_str(), {4, y}, false, color, kBackground);
 }
 
 bool pressed(eadk_keyboard_state_t now, eadk_keyboard_state_t previous,
@@ -110,15 +155,18 @@ void wait_for_keyboard_release() {
 }
 
 void render_editor(const std::string &source, std::size_t cursor) {
-  eadk_display_push_rect_uniform(eadk_screen_rect, kBlack);
-  draw("C editor OK:run ALPHA+EXE:&", 4, kGreen);
+  eadk_display_push_rect_uniform(eadk_screen_rect, kBackground);
+  eadk_display_push_rect_uniform({0, 0, 320, 18}, kHeader);
+  eadk_display_draw_string("C SCRIPTS", {126, 2}, false, kWhite, kHeader);
   std::size_t cursor_line = 0;
   for (std::size_t position = 0; position < cursor && position < source.size();
        ++position) {
     if (source[position] == '\n')
       ++cursor_line;
   }
-  const std::size_t first_line = cursor_line > 4 ? cursor_line - 4 : 0;
+  constexpr std::size_t kVisibleLines = (240 - 24) / 19;
+  const std::size_t first_line =
+      cursor_line >= kVisibleLines ? cursor_line - kVisibleLines + 1 : 0;
   std::size_t start = 0;
   for (std::size_t line = 0; line < first_line; ++line) {
     const auto newline = source.find('\n', start);
@@ -126,9 +174,9 @@ void render_editor(const std::string &source, std::size_t cursor) {
       break;
     start = newline + 1;
   }
-  std::uint16_t y = 25;
+  std::uint16_t y = 24;
   for (std::size_t line = first_line;
-       line < first_line + 9 && start <= source.size(); ++line) {
+       line < first_line + kVisibleLines && start <= source.size(); ++line) {
     const auto end = source.find('\n', start);
     std::string text = source.substr(
         start, end == std::string::npos ? source.size() - start : end - start);
@@ -145,22 +193,21 @@ void render_editor(const std::string &source, std::size_t cursor) {
     if (text.size() > kVisibleCharacters)
       text.resize(kVisibleCharacters);
     eadk_display_draw_string(std::to_string(line + 1).c_str(),
-                             {kLineNumberX, y}, false, kWhite, kBlack);
-    eadk_display_draw_string(text.c_str(), {kSourceX, y}, false, kWhite,
-                             kBlack);
+                             {kLineNumberX, y}, false, kMuted, kBackground);
+    eadk_display_draw_string(text.c_str(), {kSourceX, y}, false, kText,
+                             kBackground);
     if (cursor >= start && cursor <= line_end) {
       column = cursor - start - offset;
       eadk_display_push_rect_uniform(
           {static_cast<std::uint16_t>(kSourceX + column * kCharacterWidth), y,
            2, 15},
-          kGreen);
+          kSelection);
     }
     y += 19;
     if (end == std::string::npos)
       break;
     start = end + 1;
   }
-  draw("Arrows:move BACK:list HOME:exit", 211);
 }
 
 std::size_t move_vertical(const std::string &source, std::size_t cursor,
@@ -416,14 +463,15 @@ struct InputUiContext {
   std::string *output;
 };
 
-void draw_output(const std::string &output) {
+void draw_output(const std::string &output, std::uint16_t first_y = 35,
+                 std::uint16_t bottom = 210) {
   std::size_t start = 0;
-  std::uint16_t y = 35;
-  while (start < output.size() && y < 130) {
+  std::uint16_t y = first_y;
+  while (start < output.size() && y < bottom) {
     const auto end = output.find('\n', start);
-    draw(output.substr(start, end == std::string::npos ? output.size() - start
-                                                       : end - start),
-         y, kGreen);
+    const auto line = output.substr(
+        start, end == std::string::npos ? output.size() - start : end - start);
+    draw(line, y, kText);
     y += 19;
     if (end == std::string::npos)
       break;
@@ -435,21 +483,32 @@ bool read_input_line(std::string &line, void *context) {
   line.clear();
   Modifier modifier = Modifier::Default;
   auto *ui = static_cast<InputUiContext *>(context);
+  wait_for_keyboard_release();
   eadk_keyboard_state_t previous = eadk_keyboard_scan();
   while (true) {
-    eadk_display_push_rect_uniform(eadk_screen_rect, kBlack);
-    draw("Output:", 8, kGreen);
-    if (ui != nullptr && ui->output != nullptr)
-      draw_output(*ui->output);
-    draw("Input for scanf:", 145, kGreen);
-    draw(line, 164);
-    draw("EXE:submit  DEL:erase", 211);
+    eadk_display_push_rect_uniform(eadk_screen_rect, kBackground);
+    eadk_display_push_rect_uniform({0, 0, 320, 29}, kHeader);
+    eadk_display_draw_string("PYTHON", {139, 6}, false, kWhite, kHeader);
+    std::size_t output_lines = 0;
+    if (ui != nullptr && ui->output != nullptr && !ui->output->empty()) {
+      output_lines = static_cast<std::size_t>(
+          std::count(ui->output->begin(), ui->output->end(), '\n'));
+      if (ui->output->back() != '\n')
+        ++output_lines;
+      draw_output(*ui->output, 35, 210);
+    }
+    const auto prompt_y = static_cast<std::uint16_t>(
+        35 + std::min<std::size_t>(output_lines, 8) * 19);
+    draw(">>> " + line, prompt_y, kText);
     const auto keys = eadk_keyboard_scan();
     if (pressed(keys, previous, eadk_key_home) ||
         pressed(keys, previous, eadk_key_back))
       return false;
-    if (pressed(keys, previous, eadk_key_exe))
+    if (pressed(keys, previous, eadk_key_exe)) {
+      if (ui != nullptr && ui->output != nullptr)
+        *ui->output += ">>> " + line + "\n";
       return true;
+    }
     if (pressed(keys, previous, eadk_key_alpha)) {
       update_modifier(modifier, eadk_key_alpha);
       previous = keys;
@@ -490,15 +549,17 @@ bool read_input_line(std::string &line, void *context) {
 }
 
 void render_result(const nwcc::CompileResult &result) {
-  eadk_display_push_rect_uniform(eadk_screen_rect, kBlack);
+  eadk_display_push_rect_uniform(eadk_screen_rect, kBackground);
+  eadk_display_push_rect_uniform({0, 0, 320, 29}, kHeader);
+  eadk_display_draw_string("PYTHON", {139, 6}, false, kWhite, kHeader);
   if (!result.ok()) {
-    draw("Compile error", 8, kRed);
+    draw("Compile error", 40, kRed);
     if (!result.diagnostics.empty()) {
       const auto &diagnostic = result.diagnostics.front();
       draw(std::to_string(diagnostic.line) + ":" +
                std::to_string(diagnostic.column),
-           35);
-      draw(diagnostic.message, 58);
+           59);
+      draw(diagnostic.message, 82);
     }
   } else {
     std::string output;
@@ -506,34 +567,170 @@ void render_result(const nwcc::CompileResult &result) {
     InputUiContext input_context{&output};
     if (!nwcc::Runtime(result.bytecode)
              .run(output, error, read_input_line, &input_context)) {
-      draw("Runtime error", 8, kRed);
-      draw(error, 35);
+      draw("Runtime error", 40, kRed);
+      draw(error, 63);
     } else {
-      draw("Output:", 8, kWhite);
-      draw_output(output);
+      draw_output(output, 35, 210);
     }
   }
-  draw("BACK: edit  HOME: exit", 211);
+}
+
+void wait_for_result_key() {
+  eadk_keyboard_state_t previous = eadk_keyboard_scan();
+  while (true) {
+    const auto keys = eadk_keyboard_scan();
+    if (pressed(keys, previous, eadk_key_back) ||
+        pressed(keys, previous, eadk_key_home))
+      return;
+    previous = keys;
+    eadk_timing_msleep(20);
+  }
+}
+
+void run_script_in_console(std::size_t selected_script,
+                           const std::string &source) {
+  const auto result = nwcc::compile(source);
+  if (!result.ok()) {
+    render_result(result);
+    wait_for_result_key();
+    return;
+  }
+  std::string output;
+  std::string error;
+  InputUiContext input_context{&output};
+  const bool ok = nwcc::Runtime(result.bytecode)
+                      .run(output, error, read_input_line, &input_context);
+  save_script(selected_script, source);
+  eadk_display_push_rect_uniform(eadk_screen_rect, kBackground);
+  eadk_display_push_rect_uniform({0, 0, 320, 29}, kHeader);
+  eadk_display_draw_string("PYTHON", {139, 6}, false, kWhite, kHeader);
+  if (!ok) {
+    draw("Runtime error", 40, kRed);
+    draw(error, 63, kText);
+  } else {
+    draw_output(output, 35, 210);
+  }
+  wait_for_result_key();
+}
+
+enum class ScriptOption { Run, Rename, Delete };
+
+void render_script_options(const std::string &script_name,
+                           ScriptOption option) {
+  const char *labels[] = {"Run script", "Rename", "Delete script"};
+  eadk_display_push_rect_uniform(eadk_screen_rect, kBackground);
+  eadk_display_push_rect_uniform({0, 0, 320, 18}, kHeader);
+  eadk_display_draw_string("C SCRIPTS", {132, 2}, false, kWhite, kHeader);
+  draw("Script options", 27, kMuted);
+  const auto selected_option = static_cast<std::size_t>(option);
+  for (std::size_t index = 0; index < 3; ++index) {
+    const auto y = static_cast<std::uint16_t>(51 + index * 38);
+    const auto row_color = index == selected_option ? kSelection : kBackground;
+    eadk_display_push_rect_uniform({16, y, 288, 36}, row_color);
+    eadk_display_draw_string(labels[index], {24, static_cast<std::uint16_t>(y + 10)},
+                             false, kText, row_color);
+  }
+  eadk_display_push_rect_uniform({0, 212, 320, 28}, kFooter);
+  draw(script_name + "   BACK: list", 218, kText);
+}
+
+bool script_options(const std::string &script_name, ScriptOption &option) {
+  option = ScriptOption::Run;
+  eadk_keyboard_state_t previous = eadk_keyboard_scan();
+  while (true) {
+    render_script_options(script_name, option);
+    const auto keys = eadk_keyboard_scan();
+    if (pressed(keys, previous, eadk_key_back))
+      return false;
+    if (pressed(keys, previous, eadk_key_up)) {
+      option = option == ScriptOption::Run
+                   ? ScriptOption::Delete
+                   : static_cast<ScriptOption>(static_cast<int>(option) - 1);
+    } else if (pressed(keys, previous, eadk_key_down)) {
+      option = option == ScriptOption::Delete
+                   ? ScriptOption::Run
+                   : static_cast<ScriptOption>(static_cast<int>(option) + 1);
+    } else if (pressed(keys, previous, eadk_key_ok) ||
+               pressed(keys, previous, eadk_key_exe)) {
+      return true;
+    }
+    previous = keys;
+    eadk_timing_msleep(25);
+  }
+}
+
+bool rename_script(std::string &name) {
+  std::string draft = name;
+  Modifier modifier = Modifier::Default;
+  eadk_keyboard_state_t previous = eadk_keyboard_scan();
+  while (true) {
+    eadk_display_push_rect_uniform(eadk_screen_rect, kBackground);
+    eadk_display_push_rect_uniform({0, 0, 320, 18}, kHeader);
+    eadk_display_draw_string("Rename script", {112, 2}, false, kText, kHeader);
+    draw(draft, 70, kText);
+    eadk_display_push_rect_uniform({0, 212, 320, 28}, kFooter);
+    draw("EXE: save    BACK: cancel", 218, kText);
+    const auto keys = eadk_keyboard_scan();
+    int pressed_index = -1;
+    const auto newly_pressed = keys & ~previous;
+    for (int index = 63; index >= 0; --index) {
+      if ((newly_pressed & (static_cast<eadk_keyboard_state_t>(1) << index)) !=
+          0) {
+        pressed_index = index;
+        break;
+      }
+    }
+    const auto pressed_key = static_cast<eadk_key_t>(pressed_index);
+    if (pressed(keys, previous, eadk_key_back))
+      return false;
+    if (pressed(keys, previous, eadk_key_exe)) {
+      if (!draft.empty()) {
+        name = draft;
+        return true;
+      }
+    } else if (pressed(keys, previous, eadk_key_alpha) ||
+               pressed(keys, previous, eadk_key_shift)) {
+      update_modifier(modifier, pressed(keys, previous, eadk_key_alpha)
+                                   ? eadk_key_alpha
+                                   : eadk_key_shift);
+    } else if (pressed(keys, previous, eadk_key_backspace)) {
+      if (!draft.empty())
+        draft.pop_back();
+    } else if (pressed_index >= 0) {
+      const auto text = typed_text(pressed_key, modifier);
+      if (!text.empty() && draft.size() + text.size() <= 24)
+        draft += text;
+      if (!text.empty() && !is_lock(modifier))
+        modifier = Modifier::Default;
+    }
+    previous = keys;
+    eadk_timing_msleep(25);
+  }
 }
 
 void render_selector(const std::array<std::string, 5> &names, std::size_t count,
-                     std::size_t selected) {
-  eadk_display_push_rect_uniform(eadk_screen_rect, kBlack);
-  draw("C scripts", 8, kGreen);
-  draw("OK:edit  +:new  DEL:delete", 30);
+                     std::size_t selected, bool console_selected) {
+  eadk_display_push_rect_uniform(eadk_screen_rect, kBackground);
+  eadk_display_push_rect_uniform({0, 0, 320, 18}, kHeader);
+    eadk_display_draw_string("C SCRIPTS", {126, 2}, false, kWhite, kHeader);
+  eadk_display_push_rect_uniform({0, 18, 320, 194}, kBackground);
+  eadk_display_push_rect_uniform({0, 212, 320, 28}, kFooter);
   for (std::size_t index = 0; index < count; ++index) {
-    const auto y = static_cast<std::uint16_t>(58 + index * 25);
-    if (index == selected) {
-      eadk_display_push_rect_uniform(
-          {0, static_cast<std::uint16_t>(y - 2), 320, 20}, kGreen);
-      eadk_display_draw_string(names[index].c_str(), {8, y}, false, kBlack,
-                               kGreen);
-    } else {
-      eadk_display_draw_string(names[index].c_str(), {8, y}, false, kWhite,
-                               kBlack);
-    }
+    const auto row_y = static_cast<std::uint16_t>(18 + index * 32);
+    const auto row_color = index == selected
+                               ? kSelection
+                               : (index % 2 == 0 ? kStripe : kBackground);
+    eadk_display_push_rect_uniform({0, row_y, 320, 32}, row_color);
+    eadk_display_draw_string(names[index].c_str(),
+                             {12, static_cast<std::uint16_t>(row_y + 9)},
+                             false, kText, row_color);
+    eadk_display_draw_string("...",
+                             {294, static_cast<std::uint16_t>(row_y + 9)},
+                             false, kMuted, row_color);
   }
-  draw("Arrows:select  HOME:exit", 211);
+  const auto button_color = console_selected ? kSelection : kBackground;
+  eadk_display_push_rect_uniform({38, 216, 244, 21}, button_color);
+  eadk_display_draw_string("Console", {132, 219}, false, kText, button_color);
 }
 
 bool edit_script(std::size_t selected_script, std::string &source) {
@@ -633,19 +830,8 @@ bool edit_script(std::size_t selected_script, std::string &source) {
         save_script(selected_script, source);
       }
       if (pressed_key == eadk_key_ok) {
-        render_result(nwcc::compile(source));
-        eadk_keyboard_state_t result_previous = keys;
-        while (true) {
-          const auto result_keys = eadk_keyboard_scan();
-          if (pressed(result_keys, result_previous, eadk_key_home))
-            return true;
-          if (pressed(result_keys, result_previous, eadk_key_back))
-            break;
-          result_previous = result_keys;
-          eadk_timing_msleep(30);
-        }
-        keys_seen_up = 0;
-        render_editor(source, cursor);
+        save_script(selected_script, source);
+        return false;
       }
       const std::string text = typed_text(pressed_key, event_modifier);
       if (!text.empty() && source.size() + text.size() <= kMaxSource) {
@@ -698,31 +884,108 @@ int main() {
   sources[0] = default_source;
   std::size_t count = 1;
   std::size_t selected = 0;
+  bool console_selected = false;
+#if defined(PLATFORM_DEVICE)
+  std::array<bool, kScriptCount> script_used = {};
+  if (extapp_calculatorModel() != 0) {
+    for (std::size_t index = 0; index < kScriptCount; ++index) {
+      script_used[index] = extapp_fileExists(storage_name(index).c_str());
+      if (script_used[index])
+        count = std::max(count, index + 1);
+    }
+    if (script_used[0]) {
+      size_t length = 0;
+      const char *content = extapp_fileRead(storage_name(0).c_str(), &length);
+      if (content != nullptr && length > 0 && length <= kMaxSource) {
+        sources[0].assign(content, length);
+        if (sources[0].back() == '\0')
+          sources[0].pop_back();
+      }
+    }
+  }
+#endif
   load_scripts(sources, count);
+  for (std::size_t index = 0; index < count; ++index)
+    load_script_name(index, names[index]);
   wait_for_keyboard_release();
 
   while (true) {
-    render_selector(names, count, selected);
-    eadk_keyboard_state_t previous = 0;
+    render_selector(names, count, selected, console_selected);
+    eadk_keyboard_state_t previous = eadk_keyboard_scan();
     while (true) {
       const auto keys = eadk_keyboard_scan();
       if (pressed(keys, previous, eadk_key_home))
         return 0;
-      if (pressed(keys, previous, eadk_key_up) && selected > 0) {
-        --selected;
+      if (pressed(keys, previous, eadk_key_up)) {
+        if (console_selected) {
+          console_selected = false;
+        } else if (selected > 0) {
+          --selected;
+        }
+        render_selector(names, count, selected, console_selected);
+        previous = keys;
+        eadk_timing_msleep(30);
+        continue;
+      }
+      if (pressed(keys, previous, eadk_key_down)) {
+        if (console_selected) {
+          // Keep the console button selected at the bottom of the list.
+        } else if (selected + 1 < count) {
+          ++selected;
+        } else {
+          console_selected = true;
+        }
+        render_selector(names, count, selected, console_selected);
+        previous = keys;
+        eadk_timing_msleep(30);
+        continue;
+      }
+      if (pressed(keys, previous, eadk_key_ok) && console_selected) {
+        run_script_in_console(selected, sources[selected]);
         break;
       }
-      if (pressed(keys, previous, eadk_key_down) && selected + 1 < count) {
-        ++selected;
+      if (pressed(keys, previous, eadk_key_ok) && !console_selected) {
+        edit_script(selected, sources[selected]);
         break;
       }
-      if (pressed(keys, previous, eadk_key_ok)) {
-        if (edit_script(selected, sources[selected]))
-          return 0;
+      if ((pressed(keys, previous, eadk_key_plus) ||
+           pressed(keys, previous, eadk_key_right)) &&
+          !console_selected) {
+        ScriptOption option = ScriptOption::Run;
+        if (!script_options(names[selected], option)) {
+          render_selector(names, count, selected, console_selected);
+          previous = eadk_keyboard_scan();
+          continue;
+        }
+        if (option == ScriptOption::Run) {
+          run_script_in_console(selected, sources[selected]);
+        } else if (option == ScriptOption::Rename) {
+          if (rename_script(names[selected]))
+            save_script_name(selected, names[selected]);
+        } else if (count > 1) {
+          for (std::size_t index = selected; index + 1 < count; ++index) {
+            sources[index] = sources[index + 1];
+            names[index] = names[index + 1];
+            save_script(index, sources[index]);
+            save_script_name(index, names[index]);
+          }
+          erase_script(count - 1);
+          erase_script_name(count - 1);
+#if defined(PLATFORM_DEVICE)
+          script_used[count - 1] = false;
+#endif
+          --count;
+          if (selected >= count)
+            selected = count - 1;
+        }
         break;
       }
       if (pressed(keys, previous, eadk_key_plus) && count < sources.size()) {
         sources[count].clear();
+        names[count] = "script" + std::to_string(count + 1) + ".c";
+#if defined(PLATFORM_DEVICE)
+        script_used[count] = true;
+#endif
         save_script(count, sources[count]);
         ++count;
         selected = count - 1;
@@ -735,8 +998,13 @@ int main() {
           sources[index] = sources[index + 1];
           names[index] = names[index + 1];
           save_script(index, sources[index]);
+          save_script_name(index, names[index]);
         }
         erase_script(count - 1);
+        erase_script_name(count - 1);
+#if defined(PLATFORM_DEVICE)
+        script_used[count - 1] = false;
+#endif
         --count;
         if (selected >= count)
           selected = count - 1;

@@ -17,7 +17,7 @@ CXXFLAGS := -std=c++17 -Wall -Wextra -Wpedantic -DUNIX_HOST
 PICO_C += cstdlib/time cstdlib/unistd
 PICO_OBJECTS := $(addprefix $(BUILD_DIR)/picoc/,$(addsuffix .o,$(PICO_C)))
 OBJECTS := $(BUILD_DIR)/src/compiler.o $(BUILD_DIR)/src/runtime.o \
-	$(BUILD_DIR)/src/main.o $(BUILD_DIR)/src/simulator_stubs.o \
+		$(BUILD_DIR)/src/main.o \
 	$(PICO_OBJECTS) $(BUILD_DIR)/picoc/platform_nwcc.o
 TARGET := $(BUILD_DIR)/numworkscc.nwb
 else ifeq ($(PLATFORM),device)
@@ -64,7 +64,7 @@ $(BUILD_DIR):
 $(TARGET): $(OBJECTS) $(if $(filter device,$(PLATFORM)),$(BUILD_DIR)/icon.o)
 	@mkdir -p $(dir $@)
 	@echo "LD      $@"
-	$(CXX) $(CXXFLAGS) $(if $(filter device,$(PLATFORM)),$(CPPFLAGS) $(LDFLAGS),-shared) $^ -o $@
+	$(CXX) $(CXXFLAGS) $(if $(filter device,$(PLATFORM)),$(CPPFLAGS) $(LDFLAGS),$(shell $(NWLINK) eadk-ldflags-simulator) -Wl,-undefined,dynamic_lookup) $^ -o $@
 
 $(BUILD_DIR)/%.o: ../%.cpp | $(BUILD_DIR)
 	@mkdir -p $(dir $@)
